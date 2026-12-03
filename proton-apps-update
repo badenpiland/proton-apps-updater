@@ -104,15 +104,22 @@ package_name() {
   [[ $2 == repo ]] && echo "$3" || echo "$1-official"
 }
 
+# Exact package-name match (pacman -Q also matches virtual `provides`)
+is_installed() {
+  [[ $(pacman -Qq "$1" 2>/dev/null || true) == "$1" ]]
+}
+
 installed_version() {
-  { pacman -Q "$1" 2>/dev/null || true; } | awk '{print $2}' | sed 's/-[0-9]*$//'
+  local name ver
+  read -r name ver < <(pacman -Q "$1" 2>/dev/null) || return 0
+  [[ $name == "$1" ]] && echo "${ver%-*}" || true
 }
 
 # Which of an app's alternative builds are installed (space-separated list in, lines out)
 alternatives_installed() {
   local pkg
   for pkg in $1; do
-    pacman -Q "$pkg" &>/dev/null && echo "$pkg"
+    is_installed "$pkg" && echo "$pkg"
   done
   return 0
 }
@@ -425,7 +432,7 @@ update_apps() {
     read_app "$entry"
     [[ $kind == deb ]] || continue
     pkg=$(package_name "$id" "$kind" "$source")
-    pacman -Q "$pkg" &>/dev/null || pkg=$(alternatives_installed "$alternatives" | head -1)
+    is_installed "$pkg" || pkg=$(alternatives_installed "$alternatives" | sed -n '1p')
     [[ -n "$(app_pids "$pkg")" ]] || continue
     relaunch+=("$id")
     stop_app "$label" "$pkg"
@@ -452,7 +459,7 @@ remove_apps() {
   for entry in "${APPS[@]}"; do
     read_app "$entry"
     pkg=$(package_name "$id" "$kind" "$source")
-    pacman -Q "$pkg" &>/dev/null || pkg=$(alternatives_installed "$alternatives" | head -1)
+    is_installed "$pkg" || pkg=$(alternatives_installed "$alternatives" | sed -n '1p')
     [[ -n $pkg ]] || continue
     version=$(installed_version "$pkg")
     choices+=("$label — $pkg $version")
